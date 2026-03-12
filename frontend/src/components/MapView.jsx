@@ -35,6 +35,10 @@ export default function MapView({ stateFilter = 'all' }) {
   useEffect(() => {
     if (leafletMap.current) return
     const L = window.L
+    if (!L) {
+      console.error('Leaflet not loaded — make sure leaflet.js script tag is in index.html')
+      return
+    }
     leafletMap.current = L.map(mapRef.current, { zoomControl: true }).setView([21, 83], 5)
     tileLayerRef.current = L.tileLayer(TILE_LAYERS.satellite.url, {
       attribution: TILE_LAYERS.satellite.attribution,
@@ -42,16 +46,29 @@ export default function MapView({ stateFilter = 'all' }) {
     }).addTo(leafletMap.current)
 
     return () => {
-      leafletMap.current?.remove()
-      leafletMap.current = null
+      if (leafletMap.current) {
+        leafletMap.current.remove()
+        leafletMap.current = null
+      }
     }
   }, [])
 
   // ── Fetch geospatial data ───────────────────────────────────────────────────
   useEffect(() => {
     api.get('/mapping')
-      .then(({ data }) => setFeatures(data.features || []))
-      .catch(console.error)
+      .then(({ data }) => {
+        if (Array.isArray(data)) {
+          setFeatures(data)
+        } else if (data && Array.isArray(data.features)) {
+          setFeatures(data.features)
+        } else {
+          setFeatures([])
+        }
+      })
+      .catch(err => {
+        console.error('Mapping fetch error:', err)
+        setFeatures([])
+      })
   }, [])
 
   // ── Render markers ──────────────────────────────────────────────────────────
@@ -60,16 +77,24 @@ export default function MapView({ stateFilter = 'all' }) {
     if (!leafletMap.current || !L) return
 
     // Clear old markers
-    markersRef.current.forEach(m => leafletMap.current.removeLayer(m))
+    markersRef.current.forEach(m => {
+      try { leafletMap.current.removeLayer(m) } catch {}
+    })
     markersRef.current = []
 
     const filtered = stateFilter === 'all'
       ? features
-      : features.filter(f => f.properties.state?.toLowerCase().replace(/\s/g, '') === stateFilter)
+      : features.filter(f =>
+          f.properties?.state?.toLowerCase().replace(/\s/g, '') === stateFilter
+        )
 
     filtered.forEach(f => {
+      // Safety checks
+      if (!f.geometry?.coordinates) return
       const [lng, lat] = f.geometry.coordinates
-      const p = f.properties
+      if (!lat || !lng) return
+
+      const p = f.properties || {}
       const color = STATUS_COLORS[p.status] || '#999'
 
       const icon = L.divIcon({
@@ -79,14 +104,15 @@ export default function MapView({ stateFilter = 'all' }) {
           border-radius:50%;border:2px solid white;
           box-shadow:0 2px 6px rgba(0,0,0,0.3)
         "></div>`,
-        iconSize: [13, 13], iconAnchor: [6, 6],
+        iconSize: [13, 13],
+        iconAnchor: [6, 6],
       })
 
       const marker = L.marker([lat, lng], { icon })
         .bindPopup(`
           <div style="font-family:Syne,sans-serif;min-width:190px">
             <div style="font-weight:800;font-size:0.95rem;margin-bottom:4px">${p.name || '—'}</div>
-            <div style="font-size:0.72rem;color:#666;margin-bottom:8px;font-family:'DM Mono',monospace">${f.properties.id || ''}</div>
+            <div style="font-size:0.72rem;color:#666;margin-bottom:8px;font-family:'DM Mono',monospace">${p.id || ''}</div>
             <div style="font-size:0.8rem;line-height:1.7">
               <b>Village:</b> ${p.village || '—'}<br/>
               <b>Gram Panchayat:</b> ${p.gram_panchayat || '—'}<br/>
@@ -99,7 +125,7 @@ export default function MapView({ stateFilter = 'all' }) {
                 background:${color}20;color:${color};
                 padding:2px 9px;border-radius:10px;
                 font-size:0.7rem;font-weight:700;font-family:'DM Mono',monospace
-              ">${p.status}</span>
+              ">${p.status || 'Unknown'}</span>
             </div>
           </div>
         `)
@@ -114,8 +140,10 @@ export default function MapView({ stateFilter = 'all' }) {
     if (!leafletMap.current || !L) return
     if (tileLayerRef.current) leafletMap.current.removeLayer(tileLayerRef.current)
     const cfg = TILE_LAYERS[key]
-    tileLayerRef.current = L.tileLayer(cfg.url, { attribution: cfg.attribution, maxZoom: 18 })
-      .addTo(leafletMap.current)
+    tileLayerRef.current = L.tileLayer(cfg.url, {
+      attribution: cfg.attribution,
+      maxZoom: 18,
+    }).addTo(leafletMap.current)
     setActiveLayer(key)
   }
 

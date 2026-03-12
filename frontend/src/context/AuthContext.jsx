@@ -1,29 +1,51 @@
-/**
- * AuthContext — Authentication State Management
- * ================================================
- * Provides:
- *   - user object (name, email, role, picture)
- *   - isAuthenticated boolean
- *   - login(googleToken) → calls /auth/google, stores JWT in api.js memory
- *   - logout() → clears token, redirects to /auth
- *
- * The JWT is NEVER stored in localStorage or sessionStorage.
- * It lives only in the api.js module scope for the lifetime of the tab.
- */
-
-import { createContext, useCallback, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useState, useEffect } from 'react'
 import toast from 'react-hot-toast'
-import api, { clearToken, setToken } from '../api'
+import { setToken, clearToken, getToken } from '../api'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
+  const [loading, setLoading] = useState(true)
+
+  // Restore session on page reload
+  useEffect(() => {
+    const token = getToken()
+    if (token) {
+      try {
+        const payload = JSON.parse(atob(token.split('.')[1]))
+        // Check not expired
+        if (payload.exp * 1000 > Date.now()) {
+          setUser({
+            name: payload.name,
+            email: payload.email,
+            role: payload.role,
+            picture: payload.picture,
+          })
+        } else {
+          clearToken()
+        }
+      } catch {
+        clearToken()
+      }
+    }
+    setLoading(false)
+  }, [])
 
   const login = useCallback(async (googleCredential) => {
     try {
-      const { data } = await api.post('/auth/google', { token: googleCredential })
-      // data = { jwt, name, email, role, picture }
+      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: googleCredential })
+      })
+
+      if (!response.ok) {
+        const err = await response.json()
+        throw new Error(err.detail || 'Auth failed')
+      }
+
+      const data = await response.json()
       setToken(data.jwt)
       setUser({
         name: data.name,
@@ -34,8 +56,8 @@ export function AuthProvider({ children }) {
       toast.success(`Welcome, ${data.name}!`)
       return data
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Authentication failed'
-      toast.error(msg)
+      console.error('Login error:', err)
+      toast.error(err.message || 'Authentication failed')
       throw err
     }
   }, [])
@@ -43,8 +65,10 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     clearToken()
     setUser(null)
-    toast('Signed out securely.', { icon: '🔒' })
+    toast('Signed out.', { icon: '🔒' })
   }, [])
+
+  if (loading) return null
 
   return (
     <AuthContext.Provider value={{ user, isAuthenticated: !!user, login, logout }}>

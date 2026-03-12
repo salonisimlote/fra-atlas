@@ -39,6 +39,9 @@ from database.claims import (
     store_claim,
     update_claim_status,
     write_audit_log,
+    get_audit_log,
+    get_db,
+
 )
 from database.points import get_points_with_meta
 from metadata_extractor.metadata import parse_fra_form
@@ -305,6 +308,64 @@ def get_audit_log(user: dict = Depends(require_admin)):
     from database.claims import get_audit_log
     return {"result": get_audit_log()}
 
+@app.get("/stats", summary="Aggregated statistics for monitoring dashboard")
+def get_stats(user: dict = Depends(get_current_user)):
+    db = get_db()
+
+    all_claims = db.table("claimants").select(
+        "state, category, status, area_hectares, created_at"
+    ).execute().data or []
+
+    state_totals = {}
+    state_approved = {}
+    state_area = {}
+    monthly = {}
+    category_counts = {}
+
+    for c in all_claims:
+        state = c.get("state") or "Unknown"
+        status = c.get("status") or "Pending"
+        area = c.get("area_hectares") or 0
+        category = c.get("category") or "Unknown"
+        created = c.get("created_at") or ""
+
+        state_totals[state] = state_totals.get(state, 0) + 1
+        if status == "Approved":
+            state_approved[state] = state_approved.get(state, 0) + 1
+        state_area[state] = state_area.get(state, 0) + float(area)
+        category_counts[category] = category_counts.get(category, 0) + 1
+
+        if created:
+            month = created[:7]
+            monthly[month] = monthly.get(month, 0) + 1
+
+    approval_rates = {}
+    for state, total in state_totals.items():
+        approved = state_approved.get(state, 0)
+        approval_rates[state] = round((approved / total) * 100) if total > 0 else 0
+
+    status_counts = {}
+    for c in all_claims:
+        s = c.get("status") or "Pending"
+        status_counts[s] = status_counts.get(s, 0) + 1
+
+    total_area = sum(state_area.values())
+
+    villages = db.table("claimants").select("village").execute().data or []
+    unique_villages = len(set(v["village"] for v in villages if v.get("village")))
+
+    monthly_sorted = dict(sorted(monthly.items())[-6:])
+
+    return {
+        "total_claims": len(all_claims),
+        "status_counts": status_counts,
+        "approval_rates": approval_rates,
+        "category_counts": category_counts,
+        "state_area": {k: round(v, 2) for k, v in state_area.items()},
+        "total_area_hectares": round(total_area, 2),
+        "unique_villages": unique_villages,
+        "monthly_volume": monthly_sorted,
+    }
 
 @app.get("/health", summary="Health check (public)")
 def health():
