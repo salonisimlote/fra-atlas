@@ -1,9 +1,9 @@
-# 🌿 FRA Atlas — AI-powered WebGIS Decision Support System
+# 🌿 FRA Atlas — AI-powered Document Intelligence & WebGIS Decision Support System
 
-> **Integrated monitoring of Forest Rights Act (FRA) implementation**
+> **Turning Forest Rights Act claim documents into validated insights for government decision-making**
 > States: Madhya Pradesh · Odisha · Tripura · Telangana
 
-A full-stack civic-technology platform built for the Cryptography & Network Security course, demonstrating production-grade security in a real-world application: secure document upload, AI-powered OCR extraction, geospatial claim mapping, and tamper-evident audit logging.
+FRA Atlas is a full-stack document-intelligence and WebGIS decision-support platform designed to help government officials monitor and evaluate Forest Rights Act (FRA) implementation. It processes claim documents through an end-to-end pipeline — secure PDF ingestion → OCR → Claude-based structured extraction → Pydantic validation → database storage — and turns the resulting data into searchable claims, approval workflows, geospatial maps, monitoring dashboards, and auditable decision-support tools.
 
 ---
 
@@ -210,3 +210,4 @@ Open **http://localhost:5173**
 ## 📄 License
 
 MIT — see [LICENSE](LICENSE)
+
